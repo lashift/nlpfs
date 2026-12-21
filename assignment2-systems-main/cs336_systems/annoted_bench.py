@@ -1,7 +1,7 @@
 from cs336_basics.model import BasicsTransformerLM
 from cs336_basics.optimizer import get_cosine_lr,AdamW
 from cs336_basics.nn_utils import softmax,cross_entropy,clip_gradient
-from cs336_basics.model import An_BasicsTransformerLM
+from cs336_basics.annoted_model import An_BasicsTransformerLM
 import torch
 import timeit
 import statistics
