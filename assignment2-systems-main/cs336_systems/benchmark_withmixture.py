@@ -1,9 +1,11 @@
 from cs336_basics.model import BasicsTransformerLM
 from cs336_basics.optimizer import get_cosine_lr,AdamW
 from cs336_basics.nn_utils import softmax,cross_entropy,clip_gradient
+from cs336_basics.annoted_model import An_BasicsTransformerLM
 import torch
 import timeit
 import statistics
+import torch.cuda.nvtx as nvtx
 
 
 def test_time(  
@@ -23,7 +25,7 @@ def test_time(
         rope_theta: float | None = 10_000.0,
         ):
 
-    model=BasicsTransformerLM(
+    model=An_BasicsTransformerLM(
         vocab_size,
         context_length,
         d_model,
@@ -40,47 +42,52 @@ def test_time(
 
     fwt,bwt,optt=[],[],[]
 
+
     with torch.autocast(device_type='cuda',dtype=torch.float16):
         for i in range(warmup_steps+test_steps):
             data=torch.randint(low=0,high=vocab_size,size=(batch_size,input_length)).to('cuda')
             label=torch.randint(low=0,high=vocab_size,size=(batch_size,input_length)).to('cuda')
             if i<warmup_steps:
-
                 optimizer.zero_grad()
+                with nvtx.range('warm_up'):
+                    
 
-                r=model(data)
+                    r=model(data)
 
-                loss=cross_entropy(r,label)
-                torch.cuda.synchronize()
-                if backwoard:
-                    loss.backward()
+                    loss=cross_entropy(r,label)
                     torch.cuda.synchronize()
+                    if backwoard:
+                        loss.backward()
+                        torch.cuda.synchronize()
 
-                if backwoard and opt:
-                    optimizer.step()
-                    torch.cuda.synchronize()
+                    if backwoard and opt:
+                        optimizer.step()
+                        torch.cuda.synchronize()
 
             else:
-                
                 optimizer.zero_grad()
-                st=timeit.default_timer()
-                r=model(data)
-
-                loss=cross_entropy(r,label)
-                torch.cuda.synchronize()
-                fwt.append(timeit.default_timer()-st)
+                with nvtx.range('forward'):
+                    
+                    st=timeit.default_timer()
+                    r=model(data)
+                    with nvtx.range('cross_entropy'):
+                        loss=cross_entropy(r,label)
+                    torch.cuda.synchronize()
+                    fwt.append(timeit.default_timer()-st)
 
                 if backwoard:
-                    st=timeit.default_timer()
-                    loss.backward()
-                    torch.cuda.synchronize()
-                    bwt.append(timeit.default_timer()-st)
+                    with nvtx.range('backward'):
+                        st=timeit.default_timer()
+                        loss.backward()
+                        torch.cuda.synchronize()
+                        bwt.append(timeit.default_timer()-st)
 
                 if backwoard and opt:
-                    st=timeit.default_timer()
-                    optimizer.step()
-                    torch.cuda.synchronize()
-                    optt.append(timeit.default_timer()-st)
+                    with nvtx.range('opt'):
+                        st=timeit.default_timer()
+                        optimizer.step()
+                        torch.cuda.synchronize()
+                        optt.append(timeit.default_timer()-st)
 
 
     
